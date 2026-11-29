@@ -244,6 +244,7 @@ const DEFAULTS = {
   minTwist: 0,
   maxTwist: 0,
   curlAmplitude: 0.22,
+  smoothPaths: true,
   colorSaturation: 60,
   colorBrightness: 50,
   colorAlpha: 1,
@@ -432,7 +433,8 @@ const MODERN_ENGINE_DEFAULTS = {
   maxCurl: 3.0,
   minTwist: 0,
   maxTwist: 0,
-  curlAmplitude: 0.22
+  curlAmplitude: 0.22,
+  smoothPaths: true
 };
 
 const CLASSIC_ENGINE_DEFAULTS = {
@@ -788,6 +790,7 @@ function readForm() {
     randomize_datetime_pos: !!$('stretched_mode')?.checked || !!$('randomize_datetime_pos')?.checked,
     datetime_pos: $('datetime_pos')?.value || 'center',
     idle_time: idleSecondsFromIndex($('idle_time').value),
+    smoothPaths: !!$('smoothPaths')?.checked,
     media_detect: $('media_detect').checked,
     fullscreen_detect: $('fullscreen_detect').checked,
     user_activity: $('user_activity').checked,
@@ -876,6 +879,8 @@ async function writeForm(opts) {
 
   $('customColorsEnabled').checked = asBool(o.customColorsEnabled);
   setCustomColorValues(o.customColors);
+
+  $('smoothPaths').checked = o.smoothPaths !== false;
 
   $('stretched_mode').checked = asBool(o.stretched_mode);
   {
@@ -1096,6 +1101,7 @@ function startModern(data) {
     minTwist,
     maxTwist,
     curlAmplitude: Math.max(0, finite(data.curlAmplitude, 0.22)),
+    smoothPaths: data.smoothPaths !== false,
     singleColor: customColorsEnabled ? false : singleColor,
     customColorsEnabled,
     customColors: customColorsEnabled ? data.customColors : [],
@@ -1211,6 +1217,7 @@ function modernLiveOpts(data) {
     minTwist,
     maxTwist,
     curlAmplitude: Math.max(0, finite(data.curlAmplitude, 0.22)),
+    smoothPaths: data.smoothPaths !== false,
     singleColor: customColorsEnabled ? false : singleColor,
     customColorsEnabled,
     customColors: customColorsEnabled ? data.customColors : []
@@ -1365,6 +1372,7 @@ function collectForSave() {
     singleColor: false,
     customColorsEnabled: !!d.customColorsEnabled,
     customColors: Array.isArray(d.customColors) ? d.customColors.slice() : [],
+    smoothPaths: !!d.smoothPaths,
     ribbonCount: d.ribbonCount,
     colorCycleSpeed: d.colorCycleSpeed ?? 3,
     horizontalSpeed: d.engine === 'classic'
@@ -1453,7 +1461,7 @@ const liveIds = [
   'ribbonCount', 'horizontalSpeed',
   'endless', 'freezeBeforeFade', 'opacity', 'glow', 'blur', 'shaftBrightness', 'edgeSoftness',
   'minLength', 'maxLength', 'minWidth', 'maxWidth',
-  'minCurl', 'maxCurl', 'curlAmplitude', 'minTwist', 'maxTwist',
+  'minCurl', 'maxCurl', 'curlAmplitude', 'minTwist', 'maxTwist', 'smoothPaths',
   'colorSaturation', 'colorBrightness', 'colorAlpha',
   'verticalPosition', 'parallaxAmount', 'strokeSize', 'ribbonBlur', 'animateSections',
   'show_datetime', 'datetime_front', 'randomize_datetime_pos', 'datetime_pos',

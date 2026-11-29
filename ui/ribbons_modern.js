@@ -110,6 +110,8 @@ var RibbonsModern = (function () {
             // per-ribbon custom colors (hex strings)
             customColorsEnabled: false,
             customColors: [],
+            // curvature protection, calibration and centerline smoothing
+            smoothPaths: true,
             // darkGradient | lightGradient | light | dark | transparent | glass
             // transparent/glass = no background fill (for glasstron / acrylic blur windows)
             backgroundMode: "darkGradient",
@@ -558,6 +560,7 @@ var RibbonsModern = (function () {
          * allowing broad coil/spring shapes.
          */
         _calibrateCurl: function (r) {
+            if (this._options.smoothPaths === false) return;
             if (!r || Math.abs(r.curlTurns || 0) < 0.15) return;
             var targetRadius = Math.max(36, (r.width || 24) * 1.2);
             var originalAmp = r.curlAmp;
@@ -756,7 +759,7 @@ var RibbonsModern = (function () {
             var ampPx = Math.min(0.9, (r.curlAmp || 0)) * envelope * unit * slowAmp;
             // Longitudinal speed of the base cubic in pixel space (px per unit-u)
             var longMag = Math.hypot(tnx * W, tny * H) || 1;
-            if (turnsAbs > 0.02) {
+            if (this._options.smoothPaths !== false && turnsAbs > 0.02) {
                 // Two independent limits:
                 // 1) lateral speed must stay below longitudinal speed (no cusp),
                 // 2) the normal offset must stay inside the base curvature radius
@@ -865,7 +868,7 @@ var RibbonsModern = (function () {
                 pts.push(this._point(r, uu));
             }
             // Light centerline smooth only
-            if (pts.length > 4) {
+            if (this._options.smoothPaths !== false && pts.length > 4) {
                 for (var cpass = 0; cpass < 3; cpass++) {
                     var sx = pts.map(function (p) { return p.x; });
                     var sy = pts.map(function (p) { return p.y; });
@@ -920,15 +923,17 @@ var RibbonsModern = (function () {
             }
             // Two light tangent smooth passes — high-curl paths otherwise
             // produce edgy normal changes between samples.
-            for (var tpass = 0; tpass < 2; tpass++) {
-                var txPrev = smoothTx.slice();
-                var tyPrev = smoothTy.slice();
-                for (i = 1; i < nPts - 1; i++) {
-                    var bx = txPrev[i - 1] + txPrev[i] * 2 + txPrev[i + 1];
-                    var by = tyPrev[i - 1] + tyPrev[i] * 2 + tyPrev[i + 1];
-                    var bl = Math.hypot(bx, by) || 1;
-                    smoothTx[i] = bx / bl;
-                    smoothTy[i] = by / bl;
+            if (this._options.smoothPaths !== false) {
+                for (var tpass = 0; tpass < 2; tpass++) {
+                    var txPrev = smoothTx.slice();
+                    var tyPrev = smoothTy.slice();
+                    for (i = 1; i < nPts - 1; i++) {
+                        var bx = txPrev[i - 1] + txPrev[i] * 2 + txPrev[i + 1];
+                        var by = tyPrev[i - 1] + tyPrev[i] * 2 + tyPrev[i + 1];
+                        var bl = Math.hypot(bx, by) || 1;
+                        smoothTx[i] = bx / bl;
+                        smoothTy[i] = by / bl;
+                    }
                 }
             }
             // Parallel-transport normals

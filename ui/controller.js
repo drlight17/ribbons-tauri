@@ -298,6 +298,7 @@ function mapModernOptions(got) {
         singleColor: singleColor,
         customColorsEnabled: customColorsEnabled,
         customColors: customColors,
+        smoothPaths: got.smoothPaths !== false,
         backgroundMode: bg,
         ribbonCount: count,
         opacity: got.opacity != null ? got.opacity : 70,

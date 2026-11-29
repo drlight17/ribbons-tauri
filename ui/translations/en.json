@@ -153,5 +153,7 @@
   "new_version_remember": "Don't ask until the next release",
   "update_wait": "Please wait while the update is downloading and installing.",
   "update_unsupported": "Automatic updates are not supported for this installation. Opening the release page instead.",
-  "custom_colors_hint": "Off: random colors; On: pick a color for each ribbon"
+  "custom_colors_hint": "Off: random colors; On: pick a color for each ribbon",
+  "smooth_paths": "Smooth ribbon paths",
+  "hint_smooth_paths": "Curvature protection, calibration and smoothing"
 }
