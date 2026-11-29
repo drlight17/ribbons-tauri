@@ -204,6 +204,7 @@ pub fn init_defaults(store: &mut Store) -> bool {
     default!("minTwist", 0);
     default!("maxTwist", 0);
     default!("curlAmplitude", 0.05);
+    default!("smoothPaths", true);
     default!("endless", true);
     default!("freezeBeforeFade", true);
     default!("ui_theme", "auto");

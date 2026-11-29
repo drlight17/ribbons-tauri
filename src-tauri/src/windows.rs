@@ -279,6 +279,7 @@ pub fn build_options(app: &AppHandle, display: &DisplayInfo) -> Value {
         "singleColor": store.get("singleColor").cloned().unwrap_or(Value::Bool(false)),
         "customColorsEnabled": store.get_bool_or("customColorsEnabled", false),
         "customColors": store.get("customColors").cloned().unwrap_or_else(|| json!([])),
+        "smoothPaths": store.get_bool_or("smoothPaths", true),
         "locale": store.get_str("locale").unwrap_or_else(|| "en".into()),
         "datetime_front": store.get_bool_or("datetime_front", false),
         "show_datetime": store.get_bool_or("show_datetime", false)
