@@ -1,9 +1,20 @@
+#[cfg(not(target_os = "linux"))]
 use std::time::Duration;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
+#[cfg(not(target_os = "linux"))]
+use tauri::Manager;
 
+#[cfg(not(target_os = "linux"))]
 use crate::logging::write_log;
+#[cfg(not(target_os = "linux"))]
 use crate::state::AppState;
 
+#[cfg(target_os = "linux")]
+pub fn start(app: AppHandle) {
+    let _ = app;
+}
+
+#[cfg(not(target_os = "linux"))]
 pub fn start(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut api = match hidapi::HidApi::new() {

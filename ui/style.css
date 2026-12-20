@@ -675,6 +675,52 @@ body.settings .pair .row {
     margin-bottom: 0;
 }
 
+body.settings .profile-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+body.settings .profile-actions .btn {
+    flex: 1;
+    max-width: none;
+    margin-right: 0;
+    padding: 7px 10px;
+}
+
+body.settings .profile-editor {
+    margin-top: 8px;
+}
+
+body.settings .profile-editor[hidden] {
+    display: none;
+}
+
+body.settings .profile-editor input[type="text"] {
+    width: 100%;
+    box-sizing: border-box;
+    background: var(--bg);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font: inherit;
+    font-size: 12px;
+}
+
+body.settings .profile-export-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 160px;
+    overflow: auto;
+    margin: 8px 0;
+}
+
+body.settings .profile-export-list .check-row {
+    margin-bottom: 0;
+}
+
 body.settings .status {
     font-size: 11px;
     color: var(--muted);

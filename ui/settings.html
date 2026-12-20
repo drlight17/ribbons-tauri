@@ -21,6 +21,47 @@
     </section>
     <aside class="side">
       <div class="side-scroll">
+        <!-- Appearance profiles -->
+        <div class="group">
+          <h2 data-i18n="group_profiles">Appearance profiles</h2>
+          <div class="row">
+            <label for="profileSelect" data-i18n="profile_select">Profile</label>
+            <select id="profileSelect"></select>
+          </div>
+          <div class="profile-editor" id="profileEditor" hidden>
+            <input
+              type="text"
+              id="profileName"
+              maxlength="60"
+              autocomplete="off"
+              data-i18n-placeholder="profile_name_placeholder"
+              placeholder="Profile name"
+            />
+            <div class="profile-actions">
+              <button type="button" class="btn primary" id="btnProfileConfirm" data-i18n="profile_confirm">Save</button>
+              <button type="button" class="btn ghost" id="btnProfileCancel" data-i18n="profile_cancel">Cancel</button>
+            </div>
+          </div>
+          <div class="profile-editor" id="profileExportPanel" hidden>
+            <p class="hint" data-i18n="profile_export_hint">Choose one or more profiles to export</p>
+            <div class="profile-export-list" id="profileExportList"></div>
+            <div class="profile-actions">
+              <button type="button" class="btn ghost" id="btnProfileExportAll" data-i18n="profile_export_all">Export all</button>
+              <button type="button" class="btn primary" id="btnProfileExportSelected" data-i18n="profile_export_selected">Export selected</button>
+              <button type="button" class="btn ghost" id="btnProfileExportCancel" data-i18n="profile_cancel">Cancel</button>
+            </div>
+          </div>
+          <div class="profile-actions">
+            <button type="button" class="btn ghost" id="btnProfileSave" data-i18n="profile_save">Save as profile</button>
+            <button type="button" class="btn ghost" id="btnProfileDelete" data-i18n="profile_delete">Delete</button>
+          </div>
+          <div class="profile-actions">
+            <button type="button" class="btn ghost" id="btnProfileExport" data-i18n="profile_export">Export…</button>
+            <button type="button" class="btn ghost" id="btnProfileImport" data-i18n="profile_import">Import…</button>
+          </div>
+          <p class="hint" data-i18n="profile_hint">Appearance only: engine, background, colors, ribbons and date/time.</p>
+        </div>
+
         <!-- Locale / Theme -->
         <div class="group">
           <h2 data-i18n="group_locale">Language & UI theme</h2>
