@@ -45,7 +45,7 @@ Appearance profiles save the visual setup only (engine, background, colors, ribb
 ## Linux notes
 
 - Fullscreen detection uses **wctx** on Wayland and **xprop** on X11. On Wayland, install `wctx` and enable its user daemon. On X11, install `xprop`.
-- Idle/user activity is read from `/dev/input/event*` (evdev), which is reliable on KWin/Wayland where `ScreenSaver.GetActiveTime` often returns 0. Add the user to the `input` group and log in again:
+- Idle/user activity is read from `/dev/input/event*` (evdev), which is reliable on KWin/Wayland where `ScreenSaver.GetActiveTime` often returns 0. Input devices are rescanned every second, so devices created by remote-desktop software (Sunshine, RustDesk, xrdp, VNC, MeshCentral, etc.) start counting without an app restart; on X11 remote sessions the X11 idle time is also considered. Add the user to the `input` group and log in again:
   `sudo usermod -aG input $USER`.
 - Screen lock/suspend events use freedesktop DBus services (`org.freedesktop.ScreenSaver`, `org.freedesktop.login1`). If evdev is unavailable the app falls back to DBus idle time and simply skips activity-based auto-stop until input becomes readable.
 - System audio detection uses `parec` against the default monitor source (`@DEFAULT_MONITOR@`).
