@@ -60,6 +60,7 @@ pub struct Runtime {
     pub glass_capture_in_progress: bool,
     pub renderer_heartbeats: HashMap<String, u64>,
     pub stretch_epoch_ms: u64,
+    pub pending_appearance_restart: bool,
 }
 
 impl Runtime {

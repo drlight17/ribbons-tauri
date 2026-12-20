@@ -15,6 +15,7 @@ mod kglobalaccel;
 mod logging;
 mod media;
 mod monitor;
+mod profiles;
 mod single_instance;
 mod state;
 mod system_events;
@@ -443,7 +444,13 @@ pub fn run() {
             commands::renderer_heartbeat,
             commands::get_update_info,
             commands::get_about_info,
-            commands::open_external
+            commands::open_external,
+            profiles::profiles_save,
+            profiles::profiles_apply,
+            profiles::profiles_delete,
+            profiles::profiles_set_active,
+            profiles::profiles_export,
+            profiles::profiles_import
         ])
         .setup(setup)
         .build(tauri::generate_context!())

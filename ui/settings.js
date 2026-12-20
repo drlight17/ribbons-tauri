@@ -2,7 +2,7 @@
  * Ribbons settings — keys aligned with config.json / electron-store.
  * i18n loaded from ./translations/{locale}.json (same files as main-process i18n.js).
  */
-import { send, on, closeCurrentWindow, hasTauri } from './tauri-ipc.js';
+import { send, on, closeCurrentWindow, hasTauri, invoke } from './tauri-ipc.js';
 import RibbonsModern from './ribbons_modern.js';
 import {
   updateDateTime,
@@ -193,6 +193,9 @@ function applyI18n() {
     const key = el.getAttribute('data-i18n');
     el.textContent = t(key);
   });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => {
+    el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
+  });
   document.title = t('settings_title');
   const eng = getEngine();
   const sub = $('previewSubtitle');
@@ -202,6 +205,7 @@ function applyI18n() {
   document.querySelectorAll('.locale-btn').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.locale === currentLocale);
   });
+  renderProfiles();
 }
 
 /** Defaults — keys match config.json sample */
@@ -213,6 +217,27 @@ const DEFAULT_CUSTOM_COLORS = [
   '#b44dff', '#ff4da6', '#e0e0ff', '#ffd6a3'
 ];
 let customColorValues = DEFAULT_CUSTOM_COLORS.slice();
+
+const APPEARANCE_KEYS = [
+  'engine', 'backgroundMode', 'theme', 'mode',
+  'opacity', 'glow', 'blur', 'shaftBrightness', 'edgeSoftness',
+  'minLength', 'maxLength', 'minWidth', 'maxWidth',
+  'minCurl', 'maxCurl', 'minTwist', 'maxTwist', 'curlAmplitude',
+  'smoothPaths', 'endless', 'freezeBeforeFade',
+  'ribbonCount', 'horizontalSpeed', 'colorCycleSpeed',
+  'singleColor', 'customColorsEnabled', 'customColors',
+  'colorSaturation', 'colorBrightness', 'colorAlpha',
+  'verticalPosition', 'parallaxAmount', 'strokeSize', 'ribbonBlur', 'animateSections',
+  'delay', 'phase',
+  'show_datetime', 'datetime_front', 'randomize_datetime_pos', 'datetime_pos'
+];
+
+let profiles = {};
+let activeProfile = '';
+let profileDeleteArmed = false;
+let profileOverwriteArmed = false;
+let profileArmTimer = null;
+
 
 const DEFAULTS = {
   locale: 'en',
@@ -543,6 +568,7 @@ function renderCustomColorsPalette(count, force = false) {
     input.addEventListener('input', () => {
       customColorValues[index] = input.value;
       applyPreview(false);
+      markAppearanceEdited();
     });
 
     const label = document.createElement('span');
@@ -1423,6 +1449,413 @@ function collectForSave() {
   return out;
 }
 
+function loadProfiles(data) {
+  const source =
+    data && typeof data.profiles === 'object' && !Array.isArray(data.profiles)
+      ? data.profiles
+      : null;
+  profiles = source ? { ...source } : {};
+  activeProfile =
+    typeof data?.activeProfile === 'string' && profiles[data.activeProfile]
+      ? data.activeProfile
+      : '';
+}
+
+function persistProfilesLocal() {
+  if (hasTauri) return;
+  try {
+    localStorage.setItem('ribbons-profiles', JSON.stringify({ profiles, activeProfile }));
+  } catch (_) {}
+}
+
+function appearanceSnapshot() {
+  const all = collectForSave();
+  const snapshot = {};
+  APPEARANCE_KEYS.forEach((key) => {
+    if (all[key] !== undefined) snapshot[key] = all[key];
+  });
+  return snapshot;
+}
+
+function sameAppearance(left, right) {
+  if (!left || !right) return false;
+  for (const key of APPEARANCE_KEYS) {
+    const a = left[key];
+    const b = right[key];
+    if (a === undefined && b === undefined) continue;
+    if (typeof a === 'number' && typeof b === 'number') {
+      if (Number(a) !== Number(b)) return false;
+      continue;
+    }
+    if (JSON.stringify(a) !== JSON.stringify(b)) return false;
+  }
+  return true;
+}
+
+function markAppearanceEdited() {
+  const name = activeProfile;
+  if (!name || !Object.prototype.hasOwnProperty.call(profiles, name)) return;
+  if (sameAppearance(appearanceSnapshot(), profiles[name])) return;
+  activeProfile = '';
+  persistProfilesLocal();
+  renderProfiles();
+  setStatus(t('status_profile_detached'));
+  if (hasTauri) {
+    invoke('profiles_set_active', { name: null }).catch(() => {});
+  }
+}
+
+function sanitizeImportedProfiles(value) {
+  const source =
+    value && typeof value === 'object' && typeof value.profiles === 'object' && value.profiles
+      ? value.profiles
+      : value;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) return null;
+  const clean = {};
+  Object.entries(source).forEach(([name, options]) => {
+    const trimmed = String(name).trim();
+    if (!trimmed || trimmed.length > 60) return;
+    if (!options || typeof options !== 'object' || Array.isArray(options)) return;
+    const filtered = {};
+    APPEARANCE_KEYS.forEach((key) => {
+      const value = options[key];
+      if (value === undefined) return;
+      const type = typeof value;
+      if (type === 'string' || type === 'number' || type === 'boolean') {
+        filtered[key] = value;
+      } else if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
+        filtered[key] = value;
+      }
+    });
+    if (Object.keys(filtered).length) clean[trimmed] = filtered;
+  });
+  return Object.keys(clean).length ? clean : null;
+}
+
+function renderProfiles() {
+  const select = $('profileSelect');
+  if (!select) return;
+  const names = Object.keys(profiles).sort((a, b) => a.localeCompare(b));
+  select.textContent = '';
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = t('profile_none');
+  select.appendChild(placeholder);
+  names.forEach((name) => {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = name;
+    select.appendChild(option);
+  });
+  select.value = names.includes(activeProfile) ? activeProfile : '';
+  syncProfileButtons();
+}
+
+function syncProfileButtons() {
+  const select = $('profileSelect');
+  const hasProfiles = Object.keys(profiles).length > 0;
+  const del = $('btnProfileDelete');
+  if (del) del.disabled = !select || !select.value;
+  const exp = $('btnProfileExport');
+  if (exp) exp.disabled = !hasProfiles;
+}
+
+function resetProfileArms() {
+  clearTimeout(profileArmTimer);
+  profileDeleteArmed = false;
+  profileOverwriteArmed = false;
+  const del = $('btnProfileDelete');
+  if (del) del.textContent = t('profile_delete');
+  const confirm = $('btnProfileConfirm');
+  if (confirm) confirm.textContent = t('profile_confirm');
+}
+
+function armProfileButton(button, label, onExpire) {
+  if (!button) return;
+  button.textContent = label;
+  clearTimeout(profileArmTimer);
+  profileArmTimer = setTimeout(() => {
+    resetProfileArms();
+    if (typeof onExpire === 'function') onExpire();
+  }, 4000);
+}
+
+function openProfileEditor() {
+  const editor = $('profileEditor');
+  const input = $('profileName');
+  if (!editor || !input) return;
+  closeExportPanel();
+  resetProfileArms();
+  editor.hidden = false;
+  input.value = Object.prototype.hasOwnProperty.call(profiles, activeProfile)
+    ? activeProfile
+    : nextProfileName();
+  input.focus();
+  input.select();
+}
+
+function closeProfileEditor() {
+  const editor = $('profileEditor');
+  if (editor) editor.hidden = true;
+  resetProfileArms();
+}
+
+function nextProfileName() {
+  const base = t('profile_default_name');
+  let index = 1;
+  while (Object.prototype.hasOwnProperty.call(profiles, `${base} ${index}`)) {
+    index += 1;
+  }
+  return `${base} ${index}`;
+}
+
+async function applySelectedProfile(name) {
+  if (!name || !Object.prototype.hasOwnProperty.call(profiles, name)) return;
+  const merged = { ...readForm(), ...profiles[name] };
+  await writeForm(merged);
+  applyPreview(true);
+  activeProfile = name;
+  persistProfilesLocal();
+  renderProfiles();
+  setStatus(t('status_profile_applied'), 'saved');
+  if (!hasTauri) return;
+  try {
+    await invoke('profiles_apply', { name });
+  } catch (e) {
+    setStatus(String(e?.message || e));
+  }
+}
+
+async function confirmProfileSave() {
+  const input = $('profileName');
+  const name = (input?.value || '').trim();
+  if (!name || name.length > 60) {
+    setStatus(t('status_profile_name_required'));
+    return;
+  }
+  const exists = Object.prototype.hasOwnProperty.call(profiles, name);
+  if (exists && !profileOverwriteArmed) {
+    profileOverwriteArmed = true;
+    armProfileButton($('btnProfileConfirm'), t('profile_overwrite'));
+    return;
+  }
+  const snapshot = appearanceSnapshot();
+  if (hasTauri) {
+    try {
+      const updated = await invoke('profiles_save', { name, options: snapshot });
+      if (updated && typeof updated === 'object') profiles = { ...updated };
+    } catch (e) {
+      setStatus(String(e?.message || e));
+      return;
+    }
+  } else {
+    profiles[name] = snapshot;
+  }
+  activeProfile = name;
+  persistProfilesLocal();
+  renderProfiles();
+  closeProfileEditor();
+  setStatus(t('status_profile_saved'), 'saved');
+}
+
+async function deleteActiveProfile() {
+  const name = $('profileSelect')?.value || '';
+  if (!name || !Object.prototype.hasOwnProperty.call(profiles, name)) {
+    setStatus(t('status_profile_select'));
+    return;
+  }
+  if (!profileDeleteArmed) {
+    profileDeleteArmed = true;
+    armProfileButton($('btnProfileDelete'), t('profile_delete_confirm'));
+    return;
+  }
+  if (hasTauri) {
+    try {
+      const updated = await invoke('profiles_delete', { name });
+      if (updated && typeof updated === 'object') profiles = { ...updated };
+    } catch (e) {
+      setStatus(String(e?.message || e));
+      return;
+    }
+  }
+  delete profiles[name];
+  if (activeProfile === name) activeProfile = '';
+  persistProfilesLocal();
+  resetProfileArms();
+  renderProfiles();
+  setStatus(t('status_profile_deleted'), 'saved');
+}
+
+function buildProfilesPayload(names) {
+  const selected = {};
+  const source = Array.isArray(names) ? names : Object.keys(profiles);
+  source.forEach((name) => {
+    if (Object.prototype.hasOwnProperty.call(profiles, name)) {
+      selected[name] = profiles[name];
+    }
+  });
+  return {
+    application: 'Ribbons Screensaver',
+    format: 'ribbons-profiles',
+    formatVersion: 1,
+    activeProfile:
+      activeProfile && Object.prototype.hasOwnProperty.call(selected, activeProfile)
+        ? activeProfile
+        : null,
+    profiles: selected
+  };
+}
+
+function renderExportPanel() {
+  const list = $('profileExportList');
+  if (!list) return;
+  const names = Object.keys(profiles).sort((a, b) => a.localeCompare(b));
+  const current = $('profileSelect')?.value || activeProfile;
+  const defaultChecked = names.includes(current) ? [current] : names;
+  list.textContent = '';
+  names.forEach((name) => {
+    const label = document.createElement('label');
+    label.className = 'check-row';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = name;
+    checkbox.checked = defaultChecked.includes(name);
+    const span = document.createElement('span');
+    span.textContent = name;
+    label.append(checkbox, span);
+    list.appendChild(label);
+  });
+  syncExportPanel();
+}
+
+function syncExportPanel() {
+  const selected = $('profileExportList')?.querySelectorAll('input[type="checkbox"]:checked');
+  const selectedButton = $('btnProfileExportSelected');
+  if (selectedButton) selectedButton.disabled = !selected || !selected.length;
+  const allButton = $('btnProfileExportAll');
+  if (allButton) allButton.disabled = !Object.keys(profiles).length;
+}
+
+function openExportPanel() {
+  const panel = $('profileExportPanel');
+  if (!panel) return;
+  if (!Object.keys(profiles).length) {
+    setStatus(t('status_profile_failed'));
+    return;
+  }
+  closeProfileEditor();
+  panel.hidden = false;
+  renderExportPanel();
+}
+
+function closeExportPanel() {
+  const panel = $('profileExportPanel');
+  if (panel) panel.hidden = true;
+}
+
+function readExportSelection() {
+  const list = $('profileExportList');
+  if (!list) return [];
+  return [...list.querySelectorAll('input[type="checkbox"]:checked')].map((el) => el.value);
+}
+
+function exportFileName(names) {
+  const all = !Array.isArray(names);
+  let label = all
+    ? 'all'
+    : names
+        .filter((name) => Object.prototype.hasOwnProperty.call(profiles, name))
+        .map((name) => String(name).replace(/[\\/:*?"<>|]+/g, '-').trim())
+        .filter(Boolean)
+        .join('-');
+  if (!label) label = 'profiles';
+  label = label.slice(0, 120);
+  const now = new Date();
+  const pad = (value) => String(value).padStart(2, '0');
+  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `ribbons-profiles-${label}-${timestamp}.json`;
+}
+
+async function exportProfiles(names) {
+  if (!Object.keys(profiles).length) {
+    setStatus(t('status_profile_failed'));
+    return;
+  }
+  const selectedNames = Array.isArray(names)
+    ? names.filter((name) => Object.prototype.hasOwnProperty.call(profiles, name))
+    : null;
+  if (Array.isArray(names) && !selectedNames.length) {
+    setStatus(t('status_profile_export_none'));
+    return;
+  }
+  if (hasTauri) {
+    try {
+      const path = await invoke('profiles_export', { names: selectedNames });
+      if (path) {
+        closeExportPanel();
+        setStatus(t('status_profile_exported'), 'saved');
+      }
+    } catch (e) {
+      setStatus(String(e?.message || e));
+    }
+    return;
+  }
+  const blob = new Blob([JSON.stringify(buildProfilesPayload(selectedNames), null, 2)], {
+    type: 'application/json'
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = exportFileName(selectedNames);
+  link.click();
+  URL.revokeObjectURL(url);
+  closeExportPanel();
+  setStatus(t('status_profile_exported'), 'saved');
+}
+
+function importProfilesFromBrowser() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'application/json,.json';
+  input.addEventListener('change', async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      const imported = sanitizeImportedProfiles(JSON.parse(await file.text()));
+      if (!imported) {
+        setStatus(t('status_profile_failed'));
+        return;
+      }
+      profiles = { ...profiles, ...imported };
+      persistProfilesLocal();
+      renderProfiles();
+      setStatus(`${t('status_profile_imported')} (${Object.keys(imported).length})`, 'saved');
+    } catch (e) {
+      setStatus(String(e?.message || e));
+    }
+  });
+  input.click();
+}
+
+async function importProfiles() {
+  if (!hasTauri) {
+    importProfilesFromBrowser();
+    return;
+  }
+  try {
+    const result = await invoke('profiles_import');
+    if (!result || typeof result !== 'object') return;
+    if (result.profiles && typeof result.profiles === 'object') {
+      profiles = { ...result.profiles };
+    }
+    persistProfilesLocal();
+    renderProfiles();
+    setStatus(`${t('status_profile_imported')} (${result.imported || 0})`, 'saved');
+  } catch (e) {
+    setStatus(String(e?.message || e));
+  }
+}
+
 function setStatus(msg, kind) {
   const el = $('status');
   el.textContent = msg || '';
@@ -1438,7 +1871,10 @@ function setStatus(msg, kind) {
 
 // —— events ——
 document.querySelectorAll('.engine-tab').forEach((tab) => {
-  tab.addEventListener('click', () => setEngine(tab.dataset.engine));
+  tab.addEventListener('click', () => {
+    setEngine(tab.dataset.engine);
+    markAppearanceEdited();
+  });
 });
 
 document.querySelectorAll('.locale-btn').forEach((btn) => {
@@ -1482,6 +1918,7 @@ liveIds.forEach((id) => {
     }
     // Live path in applyPreview — full restart only on engine switch / force
     applyPreview(false);
+    if (APPEARANCE_KEYS.includes(id)) markAppearanceEdited();
   });
 });
 
@@ -1497,8 +1934,42 @@ $('displays_mode')?.addEventListener('change', () => {
   syncDisplaysUi();
 });
 
+$('profileSelect')?.addEventListener('change', (event) => {
+  resetProfileArms();
+  const select = event.target;
+  if (!select.value) {
+    syncProfileButtons();
+    return;
+  }
+  applySelectedProfile(select.value).catch((err) => {
+    console.warn('apply profile failed', err);
+    select.value = activeProfile || '';
+  });
+});
+$('btnProfileSave')?.addEventListener('click', openProfileEditor);
+$('btnProfileConfirm')?.addEventListener('click', confirmProfileSave);
+$('btnProfileCancel')?.addEventListener('click', closeProfileEditor);
+$('btnProfileDelete')?.addEventListener('click', deleteActiveProfile);
+$('btnProfileExport')?.addEventListener('click', openExportPanel);
+$('btnProfileImport')?.addEventListener('click', importProfiles);
+$('btnProfileExportAll')?.addEventListener('click', () => exportProfiles(null));
+$('btnProfileExportSelected')?.addEventListener('click', () => exportProfiles(readExportSelection()));
+$('btnProfileExportCancel')?.addEventListener('click', closeExportPanel);
+$('profileExportList')?.addEventListener('change', syncExportPanel);
+$('profileName')?.addEventListener('input', () => resetProfileArms());
+$('profileName')?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    confirmProfileSave();
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    closeProfileEditor();
+  }
+});
+
 $('btnReset').addEventListener('click', async () => {
   await writeForm({ ...DEFAULTS, engine: getEngine(), locale: currentLocale });
+  markAppearanceEdited();
   applyPreview(true);
   setStatus(t('status_reset'));
 });
@@ -1600,6 +2071,7 @@ function asBool(v, fallback = false) {
 async function boot(initial) {
   settingsLoaded = true;
   const opts = initial || DEFAULTS;
+  loadProfiles(opts);
   await writeForm(opts);
   applyPreview(true);
 }
@@ -1620,7 +2092,16 @@ if (hasTauri) {
   try {
     stored = JSON.parse(localStorage.getItem('ribbons-settings') || 'null');
   } catch (_) {}
-  boot(stored || DEFAULTS);
+  let storedProfiles = null;
+  try {
+    storedProfiles = JSON.parse(localStorage.getItem('ribbons-profiles') || 'null');
+  } catch (_) {}
+  const initial = { ...(stored || DEFAULTS) };
+  if (storedProfiles) {
+    initial.profiles = storedProfiles.profiles;
+    initial.activeProfile = storedProfiles.activeProfile;
+  }
+  boot(initial);
 }
 
 window.addEventListener('beforeunload', () => destroyInstance());

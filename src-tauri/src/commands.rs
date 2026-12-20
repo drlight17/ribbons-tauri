@@ -173,6 +173,13 @@ fn save_settings(app: &AppHandle, payload: Option<Value>) -> Result<(), String> 
     let restart_for_appearance =
         needs_appearance_restart(&previous_background_mode, &background_mode);
     let restart_for_system = previous_restart_settings != current_restart_settings;
+    let restart_pending = {
+        let state = app.state::<AppState>();
+        let mut runtime = state.runtime.lock().unwrap();
+        let pending = runtime.pending_appearance_restart;
+        runtime.pending_appearance_restart = false;
+        pending
+    };
 
     if let Some(enabled) = run_at_startup {
         if config::is_packaged() {
@@ -182,7 +189,7 @@ fn save_settings(app: &AppHandle, payload: Option<Value>) -> Result<(), String> 
 
     write_log(app, "Settings are saved");
 
-    if restart_for_appearance || restart_for_system {
+    if restart_for_appearance || restart_for_system || restart_pending {
         write_log(
             app,
             "Settings require a restart. Restarting app to apply them.",
@@ -228,7 +235,7 @@ fn is_transparent_window_mode(mode: &str) -> bool {
     matches!(mode, "glass" | "transparent")
 }
 
-fn needs_appearance_restart(previous: &str, current: &str) -> bool {
+pub(crate) fn needs_appearance_restart(previous: &str, current: &str) -> bool {
     previous != current
         && (is_transparent_window_mode(previous) || is_transparent_window_mode(current))
 }

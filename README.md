@@ -40,6 +40,8 @@ Settings are stored in `config.json` in the same per-user locations as before:
 
 Development builds use a `-dev` suffix.
 
+Appearance profiles save the visual setup only (engine, background, colors, ribbons, date/time) under a name and can be switched from the settings window. Changing any appearance option after loading a profile switches the selection back to the current settings. Profiles can be exported individually, in groups, or all at once, and imported from a JSON file to move them between machines.
+
 ## Linux notes
 
 - Fullscreen detection uses **wctx** on Wayland and **xprop** on X11. On Wayland, install `wctx` and enable its user daemon. On X11, install `xprop`.
