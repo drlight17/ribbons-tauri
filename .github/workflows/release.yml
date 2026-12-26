@@ -31,7 +31,9 @@ concurrency:
 jobs:
   linux:
     name: Linux distributables
-    runs-on: ubuntu-22.04
+    # Ubuntu 24.04 ships a recent WebKitGTK/GTK; the AppImage bundles them, and
+    # the older Ubuntu 22.04 stack made canvas blur rendering much slower.
+    runs-on: ubuntu-24.04
     env:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -45,7 +47,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.11.0
+
+      - name: Pin npm version
+        run: npm install -g npm@11.6.1
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -61,9 +66,15 @@ jobs:
           sudo apt-get install -y \
             build-essential curl wget file pkg-config libssl-dev \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-            libx11-dev libxi-dev libxtst-dev x11-utils libdbus-1-dev \
+            libxdo-dev libx11-dev libxi-dev libxtst-dev x11-utils libdbus-1-dev \
             libpipewire-0.3-dev libpulse-dev pulseaudio-utils \
-            fakeroot patchelf rpm libfuse2
+            fakeroot patchelf rpm libfuse2t64
+
+      - name: Print tool versions
+        run: |
+          node --version
+          npm --version
+          pkg-config --modversion webkit2gtk-4.1
 
       - name: Install npm dependencies
         run: npm install --no-audit --no-fund
@@ -136,7 +147,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.11.0
+
+      - name: Pin npm version
+        run: npm install -g npm@11.6.1
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -235,7 +249,10 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.11.0
+
+      - name: Pin npm version
+        run: npm install -g npm@11.6.1
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
@@ -345,7 +362,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24.11.0
 
       - name: Determine release tag
         shell: bash
