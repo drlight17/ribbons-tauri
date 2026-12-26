@@ -1,0 +1,390 @@
+name: Release build
+
+# Builds signed distributables for Windows, macOS (x86_64 + arm64) and Linux,
+# merges latest.json across all platforms, and creates/updates a draft GitHub
+# Release whose tag is the current version branch name (e.g. branch 1.0.7 ->
+# tag 1.0.7).
+#
+# Required repository secrets:
+#   TAURI_SIGNING_PRIVATE_KEY           contents of the Tauri minisign private key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  password for that key
+#
+# Optional native code signing secrets:
+#   macOS:   APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD,
+#            APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
+#   Windows: WINDOWS_CERTIFICATE (base64 .pfx), WINDOWS_CERTIFICATE_PASSWORD,
+#            WINDOWS_TIMESTAMP_URL (defaults to http://timestamp.digicert.com)
+
+on:
+  push:
+    branches:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.ref_name }}
+  RELEASE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
+
+jobs:
+  linux:
+    name: Linux distributables
+    runs-on: ubuntu-22.04
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      APPIMAGE_EXTRACT_AND_RUN: '1'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget file pkg-config libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libx11-dev libxi-dev libxtst-dev x11-utils libdbus-1-dev \
+            libpipewire-0.3-dev libpulse-dev pulseaudio-utils \
+            fakeroot patchelf rpm libfuse2
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate release metadata and signing key
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+            exit 1
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
+            exit 1
+          fi
+
+      - name: Build Linux bundles
+        run: npm run build-linux
+
+      - name: Collect Linux artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for ext in AppImage deb rpm; do
+            find src-tauri/target/release/bundle -type f -name "*.${ext}" -exec cp -v {} dist/ \;
+            find src-tauri/target/release/bundle -type f -name "*.${ext}.sig" -exec cp -v {} dist/ \;
+          done
+          cp -v src-tauri/target/release/Ribbons.screensaver-*.tar.gz dist/
+          cp -v latest-linux.json dist/
+          for file in dist/*.AppImage dist/*.deb dist/*.rpm; do
+            [ -f "${file}.sig" ] || { echo "::error::Missing signature for ${file}"; exit 1; }
+          done
+          ls -l dist
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  windows:
+    name: Windows distributables
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate release metadata and signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+            exit 1
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
+            exit 1
+          fi
+
+      - name: Import Windows code signing certificate
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        env:
+          WINDOWS_TIMESTAMP_URL: ${{ secrets.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          $password = ConvertTo-SecureString -String $env:WINDOWS_CERTIFICATE_PASSWORD -Force -AsPlainText
+          $cert = Import-PfxCertificate -FilePath $pfxPath -CertStoreLocation Cert:\CurrentUser\My -Password $password
+          Remove-Item $pfxPath -Force
+          $timestamp = if ([string]::IsNullOrWhiteSpace($env:WINDOWS_TIMESTAMP_URL)) { 'http://timestamp.digicert.com' } else { $env:WINDOWS_TIMESTAMP_URL }
+          $config = @{ bundle = @{ windows = @{ certificateThumbprint = $cert.Thumbprint; digestAlgorithm = 'sha256'; timestampUrl = $timestamp } } } | ConvertTo-Json -Depth 6 -Compress
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "TAURI_CONFIG=$config`n")
+          Write-Host "Imported Windows signing certificate $($cert.Thumbprint)"
+
+      - name: Warn about unsigned Windows binaries
+        if: env.WINDOWS_CERTIFICATE == ''
+        shell: bash
+        run: echo "::warning::WINDOWS_CERTIFICATE is not set; Windows binaries will not be Authenticode signed (updater artifacts are still signed)."
+
+      - name: Build Windows bundles
+        shell: bash
+        run: npm run build-win
+
+      - name: Collect Windows artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          find src-tauri/target/release/bundle -type f \( -name '*.msi' -o -name '*.msi.sig' -o -name '*.exe' -o -name '*.exe.sig' \) -exec cp -v {} dist/ \;
+          cp -v src-tauri/target/release/Ribbons.screensaver-*.zip dist/
+          cp -v latest-win.json dist/
+          for file in dist/*.msi dist/*.exe; do
+            [ -f "${file}.sig" ] || { echo "::error::Missing signature for ${file}"; exit 1; }
+          done
+          ls -l dist
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  macos:
+    name: macOS distributables
+    runs-on: macos-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install npm dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Validate release metadata and signing key
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+            exit 1
+          fi
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
+            exit 1
+          fi
+
+      - name: Configure macOS code signing and notarization
+        env:
+          APPLE_CERTIFICATE_SECRET: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD_SECRET: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD_SECRET: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          write_env() {
+            echo "$1<<__RELEASE_EOF__" >> "$GITHUB_ENV"
+            printf '%s\n' "$2" >> "$GITHUB_ENV"
+            echo "__RELEASE_EOF__" >> "$GITHUB_ENV"
+          }
+          if [ -n "${APPLE_CERTIFICATE_SECRET:-}" ]; then
+            write_env APPLE_CERTIFICATE "$APPLE_CERTIFICATE_SECRET"
+            write_env APPLE_CERTIFICATE_PASSWORD "$APPLE_CERTIFICATE_PASSWORD_SECRET"
+            if [ -n "${APPLE_ID_SECRET:-}" ]; then
+              write_env APPLE_ID "$APPLE_ID_SECRET"
+              write_env APPLE_PASSWORD "$APPLE_PASSWORD_SECRET"
+              write_env APPLE_TEAM_ID "$APPLE_TEAM_ID_SECRET"
+            fi
+            echo "macOS code signing is enabled."
+          else
+            echo "::warning::APPLE_CERTIFICATE is not set; macOS app will not be Developer ID signed/notarized (updater artifacts are still signed)."
+          fi
+
+      - name: Build macOS bundles
+        run: npm run build-mac
+
+      - name: Collect macOS artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for target in x86_64-apple-darwin aarch64-apple-darwin; do
+            base="src-tauri/target/${target}/release"
+            find "$base/bundle" -type f \( -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' -o -name '*.dmg' \) -exec cp -v {} dist/ \;
+            cp -v "$base"/Ribbons.screensaver-*.zip dist/
+            for file in "$base"/bundle/macos/*.app.tar.gz; do
+              [ -f "${file}.sig" ] || { echo "::error::Missing signature for ${file}"; exit 1; }
+            done
+          done
+          cp -v latest-mac.json dist/
+          ls -l dist
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Merge manifest and create draft release
+    runs-on: ubuntu-latest
+    needs:
+      - linux
+      - windows
+      - macos
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download platform artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Merge latest.json
+        run: |
+          set -euo pipefail
+          node scripts/merge-latest.mjs \
+            artifacts/linux-dist/latest-linux.json \
+            artifacts/windows-dist/latest-win.json \
+            artifacts/macos-dist/latest-mac.json \
+            -o latest.json
+          cat latest.json
+
+      - name: Verify merged manifest and assets
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          find artifacts -type f ! -name 'latest-*.json' -exec cp -v {} release-assets/ \;
+          cp -v latest.json release-assets/latest.json
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const manifest = JSON.parse(fs.readFileSync('latest.json', 'utf8'));
+          const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version;
+          const files = new Set(fs.readdirSync('release-assets'));
+          const required = ['darwin-aarch64', 'darwin-x86_64', 'linux-x86_64', 'windows-x86_64'];
+          if (manifest.version !== version) {
+            throw new Error(`latest.json version ${manifest.version} != ${version}`);
+          }
+          for (const platform of required) {
+            if (!manifest.platforms || !manifest.platforms[platform]) {
+              throw new Error(`latest.json is missing platform ${platform}`);
+            }
+          }
+          for (const [platform, entry] of Object.entries(manifest.platforms)) {
+            if (!entry.signature) throw new Error(`Missing signature for ${platform}`);
+            const name = decodeURIComponent(entry.url.split('/').pop());
+            if (!files.has(name)) throw new Error(`Missing asset for ${platform}: ${name}`);
+          }
+          for (const bundle of manifest.bundles || []) {
+            if (!bundle.signature) throw new Error(`Missing signature for bundle ${bundle.name}`);
+            const name = decodeURIComponent(bundle.url.split('/').pop());
+            if (!files.has(name)) throw new Error(`Missing bundle asset: ${name}`);
+            if (!files.has(`${name}.sig`)) throw new Error(`Missing signature file for bundle: ${name}.sig`);
+          }
+          console.log(`Verified ${Object.keys(manifest.platforms).length} platforms and ${(manifest.bundles || []).length} signed bundles.`);
+          NODE
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
+            if [ "$is_draft" = "true" ]; then
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+            else
+              echo "::error::Release $TAG is already published; refusing to overwrite it"
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --draft \
+            --generate-notes
+          echo "Draft release created: $TAG"
