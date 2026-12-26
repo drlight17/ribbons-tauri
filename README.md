@@ -120,6 +120,20 @@ Tauri verifies update artifacts. The repository ships a placeholder key so devel
 
 The merged `latest.json` keeps the updater `platforms` map (one preferred artifact per OS/arch, e.g. AppImage on Linux) and also contains a `bundles` array with every signed bundle, including deb and rpm. Tauri’s updater ignores `bundles`; use it for release tooling or manual downloads.
 
+### GitHub Actions release
+
+`.github/workflows/release.yml` builds all platforms on pushes to version branches (for example `1.0.7`) or manual dispatch, using the branch name as the release tag. It builds Linux (AppImage, deb, rpm, tar.gz), Windows (zip, msi, NSIS exe) and macOS x86_64 + arm64 (app.tar.gz, dmg, zip), requires a `.sig` for every updater artifact, merges `latest-linux.json`, `latest-win.json` and `latest-mac.json` into one `latest.json`, and creates (or replaces) a draft GitHub Release for the tag with all artifacts and the merged manifest.
+
+Required repository secrets:
+
+- `TAURI_SIGNING_PRIVATE_KEY` — contents of the Tauri minisign private key
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` — password for that key
+
+Optional native code signing secrets:
+
+- macOS: `APPLE_CERTIFICATE` (base64 `.p12`), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID`
+- Windows: `WINDOWS_CERTIFICATE` (base64 `.pfx`), `WINDOWS_CERTIFICATE_PASSWORD`, `WINDOWS_TIMESTAMP_URL` (defaults to `http://timestamp.digicert.com`)
+
 Until then, the version-check dialog still works and the **Yes** button opens the release page.
 
 ## Architecture

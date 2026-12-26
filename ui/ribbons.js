@@ -616,12 +616,41 @@ const Ribbons = (function (name, factory) {
         },
         // Draw ribbons
         _onDraw: function () {
-            if (this._destroyed) return;
-            if (!this._context || !this._canvas) {
-                var raf0 = requestAnimationFrame(this._onDraw);
-                this._raf = raf0;
-                return;
+            if (this._destroyed || this._frameStopped) return;
+            try {
+                this._renderFrame();
+                this._frameErrors = 0;
+            } catch (e) {
+                this._frameErrors = (this._frameErrors || 0) + 1;
+                if (this._frameErrors === 1) {
+                    console.warn("Ribbons frame error: " + (e && e.message ? e.message : e));
+                    if (typeof window !== "undefined") {
+                        setTimeout(function () {
+                            throw e;
+                        }, 0);
+                    }
+                }
+                if (this._frameErrors >= 120) {
+                    this._frameStopped = true;
+                    if (this._raf != null) cancelAnimationFrame(this._raf);
+                    this._raf = null;
+                    return;
+                }
             }
+            if (this._destroyed || this._frameStopped) return;
+
+            // Reuse pre-bound _onDraw (constructor) — do NOT .bind() every frame
+            var raf = requestAnimationFrame(this._onDraw);
+            this._raf = raf;
+            if (typeof window !== 'undefined') {
+                window.AnimationId = raf;
+            }
+            if (typeof AnimationId !== 'undefined') {
+                AnimationId = raf;
+            }
+        },
+        _renderFrame: function () {
+            if (!this._context || !this._canvas) return;
 
             // X11 may map a window after the initial options are applied, so
             // the first layout can be 0x0. Re-read the viewport each frame.
@@ -655,16 +684,6 @@ const Ribbons = (function (name, factory) {
             }
 
             this._draw();
-
-            // Reuse pre-bound _onDraw (constructor) — do NOT .bind() every frame
-            var raf = requestAnimationFrame(this._onDraw);
-            this._raf = raf;
-            if (typeof window !== 'undefined') {
-                window.AnimationId = raf;
-            }
-            if (typeof AnimationId !== 'undefined') {
-                AnimationId = raf;
-            }
         },
         // Update container size info
         _onResize: function(e) {

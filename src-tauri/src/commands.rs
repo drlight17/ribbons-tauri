@@ -33,7 +33,10 @@ pub fn renderer_message(
                 Some(value) => value.to_string(),
                 None => String::new(),
             };
-            write_log(&app, format!("[renderer] {text}"));
+            let log_app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                write_log(&log_app, format!("[renderer] {text}"));
+            });
         }
         "renderer-ready" => {
             crate::windows::mark_renderer_ready(&app, window.label());
