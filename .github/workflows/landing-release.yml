@@ -1,0 +1,136 @@
+name: Update landing downloads on release
+
+# Updates the download links in drlight17/ribbons-landing/index.html to the
+# newly published release tag.
+#
+# Requires repository secret LANDING_SYNC_TOKEN with write access to
+# drlight17/ribbons-landing (fine-grained PAT: Contents = Read and write).
+# This workflow must exist on the default branch to receive release events.
+
+on:
+  release:
+    types:
+      - published
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish to landing (e.g. 1.0.7)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: landing-sync
+  cancel-in-progress: false
+
+env:
+  LANDING_REPOSITORY: drlight17/ribbons-landing
+  LANDING_BRANCH: main
+
+jobs:
+  update-downloads:
+    if: github.repository == 'drlight17/ribbons-tauri'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine release tag
+        shell: bash
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${EVENT_TAG:-${INPUT_TAG:-}}"
+          tag="${tag#v}"
+          if [ -z "$tag" ]; then
+            echo "::error::No release tag provided"
+            exit 1
+          fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Updating landing downloads for release tag $tag"
+
+      - name: Verify release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          assets="$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
+          missing=0
+          for asset in \
+            "Ribbons.screensaver-${tag}.msi" \
+            "Ribbons.screensaver-${tag}.exe" \
+            "Ribbons.screensaver-${tag}.deb" \
+            "Ribbons.screensaver-${tag}.rpm" \
+            "Ribbons.screensaver-${tag}.AppImage" \
+            "Ribbons.screensaver-${tag}.tar.gz" \
+            "Ribbons.screensaver-${tag}.zip" \
+            "Ribbons.screensaver-${tag}-mac-x64.dmg" \
+            "Ribbons.screensaver-${tag}-mac-arm64.dmg"; do
+            if ! grep -Fxq "$asset" <<< "$assets"; then
+              echo "::error::Release $tag is missing asset $asset"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Checkout ribbons-landing
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LANDING_REPOSITORY }}
+          ref: ${{ env.LANDING_BRANCH }}
+          token: ${{ secrets.LANDING_SYNC_TOKEN }}
+          path: landing
+
+      - name: Update download links in index.html
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+
+          tag = os.environ['RELEASE_TAG']
+          path = pathlib.Path('landing/index.html')
+          html = path.read_text(encoding='utf-8')
+          version = r'[0-9]+(?:\.[0-9]+)+'
+          pattern = re.compile(
+              r'(https://github\.com/drlight17/ribbons-tauri/releases/download/)'
+              + version
+              + r'(/Ribbons\.screensaver-)'
+              + version
+              + r'(?=[.\-])'
+          )
+          updated, count = pattern.subn(
+              lambda match: f'{match.group(1)}{tag}{match.group(2)}{tag}',
+              html,
+          )
+          if count == 0:
+              raise SystemExit('No Ribbons download links found in index.html')
+          if updated == html:
+              print(f'index.html already points to {tag}')
+          else:
+              path.write_text(updated, encoding='utf-8', newline='')
+              print(f'Updated {count} download links to {tag}')
+          PY
+
+      - name: Commit and push to landing
+        shell: bash
+        working-directory: landing
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add index.html
+
+          if git diff --cached --quiet; then
+            echo "Landing downloads are already up to date."
+            exit 0
+          fi
+
+          git commit -m "Update downloads to ribbons-tauri ${RELEASE_TAG}"
+          git push origin "HEAD:${LANDING_BRANCH}"
