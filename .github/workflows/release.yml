@@ -92,13 +92,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          for ext in AppImage deb rpm; do
-            find src-tauri/target/release/bundle -type f -name "*.${ext}" -exec cp -v {} dist/ \;
-            find src-tauri/target/release/bundle -type f -name "*.${ext}.sig" -exec cp -v {} dist/ \;
-          done
+          find src-tauri/target/release/bundle -type f \
+            \( -name 'Ribbons.screensaver-*.AppImage' -o -name 'Ribbons.screensaver-*.AppImage.sig' \
+            -o -name 'Ribbons.screensaver-*.deb' -o -name 'Ribbons.screensaver-*.deb.sig' \
+            -o -name 'Ribbons.screensaver-*.rpm' -o -name 'Ribbons.screensaver-*.rpm.sig' \) \
+            -exec cp -v {} dist/ \;
           cp -v src-tauri/target/release/Ribbons.screensaver-*.tar.gz dist/
           cp -v latest-linux.json dist/
-          for file in dist/*.AppImage dist/*.deb dist/*.rpm; do
+          for file in dist/Ribbons.screensaver-*.AppImage dist/Ribbons.screensaver-*.deb dist/Ribbons.screensaver-*.rpm; do
             [ -f "${file}.sig" ] || { echo "::error::Missing signature for ${file}"; exit 1; }
           done
           ls -l dist
