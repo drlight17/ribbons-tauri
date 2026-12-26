@@ -122,7 +122,7 @@ The merged `latest.json` keeps the updater `platforms` map (one preferred artifa
 
 ### GitHub Actions release
 
-`.github/workflows/release.yml` builds all platforms on pushes to version branches (for example `1.0.7`) or manual dispatch, using the branch name as the release tag. It builds Linux (AppImage, deb, rpm, tar.gz), Windows (zip, msi, NSIS exe) and macOS x86_64 + arm64 (app.tar.gz, dmg, zip), requires a `.sig` for every updater artifact, merges `latest-linux.json`, `latest-win.json` and `latest-mac.json` into one `latest.json`, and creates (or replaces) a draft GitHub Release for the tag with all artifacts and the merged manifest.
+`.github/workflows/release.yml` builds all platforms on pushes to version branches (for example `1.0.7`) or manual dispatch, using the package version as the release tag (on version branches this equals the branch name; on `main` it uses the current version from `package.json`). It builds Linux (AppImage, deb, rpm, tar.gz), Windows (zip, msi, NSIS exe) and macOS x86_64 + arm64 (app.tar.gz, dmg, zip), requires a `.sig` for every updater artifact, merges `latest-linux.json`, `latest-win.json` and `latest-mac.json` into one `latest.json`, and creates (or replaces) a draft GitHub Release for the tag with all artifacts and the merged manifest.
 
 Required repository secrets:
 

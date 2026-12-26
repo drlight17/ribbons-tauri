@@ -28,10 +28,6 @@ concurrency:
   group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
-env:
-  RELEASE_TAG: ${{ github.ref_name }}
-  RELEASE_BASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/${{ github.ref_name }}
-
 jobs:
   linux:
     name: Linux distributables
@@ -76,10 +72,21 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
-            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot read version from package.json"
             exit 1
           fi
+          case "${GITHUB_REF_NAME}" in
+            main|master) ;;
+            *)
+              if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+                echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+                exit 1
+              fi
+              ;;
+          esac
+          echo "RELEASE_TAG=${version}" >> "$GITHUB_ENV"
+          echo "RELEASE_BASE_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${version}" >> "$GITHUB_ENV"
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
             exit 1
@@ -147,10 +154,21 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
-            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot read version from package.json"
             exit 1
           fi
+          case "${GITHUB_REF_NAME}" in
+            main|master) ;;
+            *)
+              if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+                echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+                exit 1
+              fi
+              ;;
+          esac
+          echo "RELEASE_TAG=${version}" >> "$GITHUB_ENV"
+          echo "RELEASE_BASE_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${version}" >> "$GITHUB_ENV"
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
             exit 1
@@ -236,10 +254,21 @@ jobs:
         run: |
           set -euo pipefail
           version="$(node -p "require('./package.json').version")"
-          if [ "${GITHUB_REF_NAME}" != "$version" ]; then
-            echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot read version from package.json"
             exit 1
           fi
+          case "${GITHUB_REF_NAME}" in
+            main|master) ;;
+            *)
+              if [ "${GITHUB_REF_NAME}" != "$version" ]; then
+                echo "::error::Branch/tag '${GITHUB_REF_NAME}' does not match package.json version '${version}'"
+                exit 1
+              fi
+              ;;
+          esac
+          echo "RELEASE_TAG=${version}" >> "$GITHUB_ENV"
+          echo "RELEASE_BASE_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${version}" >> "$GITHUB_ENV"
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
             echo "::error::Repository secret TAURI_SIGNING_PRIVATE_KEY is required to sign updater artifacts"
             exit 1
@@ -318,6 +347,14 @@ jobs:
         with:
           node-version: 22
 
+      - name: Determine release tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          echo "RELEASE_TAG=${version}" >> "$GITHUB_ENV"
+          echo "Releasing tag ${version}"
+
       - name: Download platform artifacts
         uses: actions/download-artifact@v4
         with:
@@ -370,9 +407,9 @@ jobs:
       - name: Create draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          TAG="$RELEASE_TAG"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
             if [ "$is_draft" = "true" ]; then
