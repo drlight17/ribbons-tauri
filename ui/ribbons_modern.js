@@ -1333,12 +1333,36 @@ var RibbonsModern = (function () {
             }
         },
         _onFrame: function (ts) {
-            if (this._destroyed) return;
+            if (this._destroyed || this._frameStopped) return;
             this._raf = requestAnimationFrame(this._onFrame);
             if (typeof window !== "undefined") {
                 window.AnimationId = this._raf;
             }
 
+            try {
+                this._renderFrame(ts);
+                this._frameErrors = 0;
+            } catch (e) {
+                this._frameErrors = (this._frameErrors || 0) + 1;
+                if (this._frameErrors === 1) {
+                    console.warn(
+                        "RibbonsModern frame error: " + (e && e.message ? e.message : e)
+                    );
+                    if (typeof window !== "undefined") {
+                        setTimeout(function () {
+                            throw e;
+                        }, 0);
+                    }
+                }
+                if (this._frameErrors >= 120) {
+                    this._frameStopped = true;
+                    if (this._raf) cancelAnimationFrame(this._raf);
+                    this._raf = 0;
+                    if (typeof window !== "undefined") window.AnimationId = null;
+                }
+            }
+        },
+        _renderFrame: function (ts) {
             // X11 may map a window after the initial options are applied, so
             // the first layout can be 0x0. Re-read the viewport each frame.
             if (typeof window !== "undefined") {
